@@ -76,3 +76,109 @@ Before considering a story complete, ask:
 If the answer to most questions is **Yes**,
 
 the story is driven by drama rather than explanation.
+See also:
+
+Core Principle 06 — The Last Inference Principle.
+
+## Core Principle 06 — The Last Inference Principle
+
+### Principle
+
+Do not complete the audience's final inference.
+
+A concept story should provide enough evidence for the audience to reach the conclusion on their own.
+
+The moment the audience completes that final inference is often the true climax of the story.
+
+---
+
+### Why
+
+People remember conclusions they discover far more deeply than conclusions they are told.
+
+When the author explains the concept directly, the audience becomes a listener.
+
+When the audience connects the final pieces themselves, they become a participant.
+
+Concept stories should maximize participation, not explanation.
+
+---
+
+### Audience Participation
+
+Weak
+
+Story
+
+↓
+
+Explanation
+
+↓
+
+Audience understands.
+
+Strong
+
+Story
+
+↓
+
+Evidence
+
+↓
+
+Audience makes the final inference.
+
+↓
+
+Concept becomes self-evident.
+
+---
+
+### Design Rule
+
+Reveal enough information for the audience to construct the mechanism,
+
+but intentionally leave the final logical connection unspoken.
+
+Do not hide information.
+
+Do not explain information.
+
+Guide the audience toward discovering it.
+
+---
+
+### Balance
+
+Too much explanation:
+
+The audience has nothing left to discover.
+
+Too little information:
+
+The audience cannot infer the mechanism.
+
+The ideal story reveals approximately 90% of the evidence,
+
+leaving the final 10% for the audience.
+
+---
+
+### Checklist
+
+Before finishing a story, ask:
+
+- Who completes the final inference?
+- Could the last explanation be removed without losing clarity?
+- Does the audience have enough evidence to reach the conclusion independently?
+- Is the concept discovered rather than announced?
+
+If the audience performs the final inference themselves,
+
+the concept becomes significantly more memorable.
+See also:
+
+Core Principle 05 — The Second Layer Carries the Story.
+
