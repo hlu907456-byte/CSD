@@ -1,0 +1,4 @@
+interface:
+  display_name: "CSD 短片导演"
+  short_description: "把创意或剧本转为有叙事节奏的分镜、人物表演与整片视频提示词"
+  default_prompt: "用 $csd-director 把这个创意做成一条 30 秒短片，先规划观众何时看懂，再给我一份能直接生成的完整提示词。"
