@@ -104,6 +104,19 @@ class ReviewTools(unittest.TestCase):
         (folder / "key.json").write_text("{}", encoding="utf-8")
         self.command("pair.py", "decide", folder, "A", "B", ok=False)
 
+    def test_replaced_or_missing_draft_invalidates_result(self):
+        old, new, folder = self.inputs()
+        self.command("pair.py", "prepare", old, new, folder)
+        (folder / "two.txt").write_text("不同内容", encoding="utf-8")
+        self.command("pair.py", "decide", folder, "A", "B", ok=False)
+
+    def test_ambiguous_reader_input_does_not_leak(self):
+        proc = subprocess.run([sys.executable, str(SKILL / "scripts" / "reader_view.py")],
+                              input=b'{"beats":[{"see":"shot","see":"spoiler"}]}',
+                              capture_output=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse(proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

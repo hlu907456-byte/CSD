@@ -24,7 +24,7 @@ python scripts/pair.py prepare old.txt new.txt run01
 python scripts/pair.py decide run01 A B
 ```
 
-第一条在新目录产生 `one.txt`、`two.txt` 和仅供主持人查看的 `key.json`。每位评审只看对应的一份文本和相同判据，不发目录。第二条的两个参数必须换成两次实际选择，依次为 `A`、`B`、`tie` 或 `skip` 之一。结果中的 `baseline`、`candidate` 分别对应第一、第二个输入。没有执行条件时手工匿名、换序并保管映射。
+第一条在新目录产生 `one.txt`、`two.txt` 和仅供主持人查看的 `key.json`。每位评审只看对应的一份文本和相同判据，不发目录。保留两份原文件，计票会核对内容。改稿必须另开一轮。第二条的两个参数必须换成两次实际选择，依次为 `A`、`B`、`tie` 或 `skip` 之一。结果中的 `baseline`、`candidate` 分别对应第一、第二个输入。没有执行条件时手工匿名、换序并保管映射。
 
 ## 记录与取舍
 

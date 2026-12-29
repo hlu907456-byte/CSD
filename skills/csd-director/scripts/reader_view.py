@@ -1,8 +1,9 @@
 """Export only the sights and sounds available up to a chosen story beat."""
 import argparse
-import json
 from pathlib import Path
 import sys
+
+from _inputs import load_json
 
 
 def render(data, through=None):
@@ -35,7 +36,7 @@ def main():
     args = parser.parse_args()
     try:
         raw = Path(args.path).read_bytes() if args.path else sys.stdin.buffer.read()
-        text = render(json.loads(raw.decode("utf-8-sig")), args.through)
+        text = render(load_json(raw), args.through)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     sys.stdout.buffer.write((text + "\n").encode("utf-8"))

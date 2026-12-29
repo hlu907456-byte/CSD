@@ -181,6 +181,50 @@ class TimingTests(unittest.TestCase):
             with self.subTest(rows=rows):
                 self.verify(dict(self.clip, continuity=rows), False)
 
+    def test_duplicate_keys_cannot_erase_lines_or_windows(self):
+        cases = [
+            '{"duration":5,"picture":[[0,5]],"speech":[{}],"speech":[]}',
+            '{"duration":5,"picture":[[0,5]],"speech":[{"who":"甲","text":"你好",'
+            '"rate":2,"at":[1,1.5],"at":[1,4]}]}',
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw):
+                proc = subprocess.run([sys.executable, str(CHECKER)],
+                                      input=raw.encode("utf-8"), capture_output=True)
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("重复", json.loads(proc.stdout)["errors"][0])
+
+    def test_chinese_year_zero(self):
+        line = dict(self.a, text="二〇二六年", rate=2.5)
+        report = self.verify(dict(self.clip, speech=[line]))
+        self.assertEqual(report["lines"][0]["need_s"], 2)
+
+    def test_empty_track_and_backwards_segments(self):
+        self.verify(dict(duration=1e-7, picture=[]), False)
+        self.verify(dict(duration=1, picture=[[0, 0.8], [0.7999994, 0.7999995], [0.8, 1]]),
+                    False)
+
+    def test_unusual_estimates_call_for_readthrough(self):
+        fast = dict(self.a, text="一句非常长的话", rate=70)
+        short = dict(self.a, text="一句非常长的话", spoken="一句")
+        for row in (fast, short):
+            with self.subTest(row=row):
+                report = self.verify(dict(self.clip, speech=[row]))
+                self.assertIn("试读", report["warnings"][0])
+
+    def test_override_keeps_other_checks(self):
+        clip = dict(duration=20, picture=[[0, 8], [8, 20]], units=[[0, 8], [8, 20]])
+        self.verify(clip, False)
+        custom = dict(clip, unit_limit_s=12)
+        self.verify(custom, units=2)
+        self.verify(dict(clip, unit_limit_s=0), False)
+        self.verify(dict(clip, unit_limit_s=11), False)
+        self.verify(dict(custom, speech=[dict(self.a, at=[7, 9])]), False)
+
+    def test_over_limit_requires_explicit_units(self):
+        self.verify(dict(duration=30.0000001, picture=[[0, 30.0000001]]), False)
+        self.verify(dict(duration=31, picture=[[0, 31]], unit_limit_s=32), units=1)
+
 
 if __name__ == "__main__":
     unittest.main()

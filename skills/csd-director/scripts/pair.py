@@ -1,11 +1,19 @@
 """Make two order-balanced text comparisons. The host keeps the key private."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import random
 
+from _inputs import load_json
+
 ROLES = ("baseline", "candidate")
 CHOICES = ("A", "B", "tie", "skip")
+
+
+def fingerprints(folder):
+    return {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+            for name in ("one.txt", "two.txt")}
 
 
 def prepare(old, new, folder):
@@ -21,14 +29,17 @@ def prepare(old, new, folder):
     for name, a, b in (("one", first, second), ("two", second, first)):
         view = f"【A】\n{texts[a]}\n\n【B】\n{texts[b]}\n"
         (folder / f"{name}.txt").write_text(view, encoding="utf-8")
-    key = {"first_A": first, "characters": {k: len(v) for k, v in texts.items()}}
+    key = {"first_A": first, "views": fingerprints(folder),
+           "characters": {k: len(v) for k, v in texts.items()}}
     (folder / "key.json").write_text(json.dumps(key, indent=2) + "\n", encoding="utf-8")
 
 
 def decide(folder, one, two):
-    key = json.loads((folder / "key.json").read_text(encoding="utf-8"))
+    key = load_json((folder / "key.json").read_bytes())
     if not isinstance(key, dict) or key.get("first_A") not in ROLES:
         raise ValueError("匿名映射无效")
+    if key.get("views") != fingerprints(folder):
+        raise ValueError("匿名稿与配对时不一致，请重新配对并评审")
     if "skip" in (one, two):
         return "inconclusive"
     if "tie" in (one, two) or one == two:
