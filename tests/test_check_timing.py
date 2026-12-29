@@ -11,7 +11,7 @@ SKILL = Path(__file__).resolve().parents[1] / "skills" / "csd-director"
 CHECKER = SKILL / "scripts" / "check_timing.py"
 
 
-class TimingTests(unittest.TestCase):
+class TimingCommand(unittest.TestCase):
     def verify(self, timeline, ok=True, **expected):
         result = subprocess.run(
             [sys.executable, str(CHECKER)],
@@ -24,12 +24,15 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(bool(report["errors"]), not ok, report)
         for key, value in expected.items():
             self.assertEqual(report[key], value, key)
+        return report
 
     def setUp(self):
         self.clip = dict(duration=30, picture=[[0, 30]])
         self.a = dict(at=[0, 3], who="甲", text="等等。", rate=3)
         self.b = dict(at=[2, 4], who="乙", text="等谁？", rate=3)
 
+
+class TimingTests(TimingCommand):
     def test_documented_example(self):
         guide = (SKILL / "references" / "timing.md").read_text(encoding="utf-8")
         sample = re.search(r"\x60{3}json\n(.*?)\x60{3}", guide, re.S)
@@ -98,6 +101,114 @@ class TimingTests(unittest.TestCase):
 
     def test_nonfinite_duration(self):
         self.verify(dict(duration=float("inf"), picture=[[0, 30]]), False)
+
+
+class ProductionTests(TimingCommand):
+    def setUp(self):
+        super().setUp()
+        self.long = dict(duration=42, picture=[[0, 8], [8, 20], [20, 42]],
+                         units=[[0, 20], [20, 42]])
+        self.first = {"start": {"杯": "桌上"}, "end": {"杯": "左手"}}
+        self.second = {"start": {"杯": "左手"}, "end": {"杯": "右手"}}
+        self.ref = {"id": "首帧", "locked": ["杯型"], "open": ["光线"]}
+        self.scope = {"confirmed": {"杯型": "方", "光线": "冷", "原话": "等等。"},
+                      "editable": ["光线"], "references": [self.ref],
+                      "proposed": {"杯型": "方", "光线": "暖", "原话": "等等。"}}
+
+    def test_voice_kind_is_distinct_from_speaker_and_measurement(self):
+        for kind in ("onscreen", "offscreen", "narration", "inner", "interview"):
+            with self.subTest(kind=kind):
+                line = self.verify(dict(self.clip, speech=[dict(self.a, kind=kind)]))["lines"][0]
+                self.assertEqual((line["who"], line["kind"], line["source"]), ("甲", kind, "估算"))
+        legacy = self.verify(dict(self.clip, speech=[self.a]))
+        self.assertNotIn("kind", legacy["lines"][0])
+
+    def test_invalid_voice_kind(self):
+        for kind in (None, [], "mute", "music"):
+            with self.subTest(kind=kind):
+                self.verify(dict(self.clip, speech=[dict(self.a, kind=kind)]), False)
+
+    def test_changing_voice_kind_cannot_hide_an_overlap(self):
+        rows = [dict(self.a, overlap=True, kind="onscreen"),
+                dict(self.b, overlap=True, kind="inner", who="甲")]
+        self.assertIn("人声冲突", self.verify(dict(self.clip, speech=rows), False)["errors"][0])
+
+    def test_quoted_refrain_warns_without_blocking(self):
+        rows = [self.a, dict(self.a, at=[10, 13], kind="offscreen")]
+        self.assertEqual(len(self.verify(dict(self.clip, speech=rows))["warnings"]), 1)
+        self.verify(dict(self.clip, speech=[self.a, dict(self.b, at=[3, 5])]), warnings=[])
+
+    def test_continuity_follows_units_not_cuts(self):
+        self.verify(dict(self.long, continuity=[self.first, self.second]), units=2)
+        self.verify(dict(self.long, continuity=[self.first]), False)
+        self.verify(dict(self.clip, continuity=[self.first]), units=1)
+
+    def test_documented_continuity_example_and_mutations(self):
+        guide = (SKILL / "references" / "continuity.md").read_text(encoding="utf-8")
+        data = json.loads(re.search(r"\x60{3}json\n(.*?)\x60{3}", guide, re.S)[1])
+        self.verify(data, units=2)
+        data["continuity"][1]["start"]["杯"] = "桌上"
+        self.assertIn("杯", self.verify(data, False)["errors"][0])
+        data["continuity"][1]["bridge"] = {"杯": "次日切入"}
+        self.verify(data, units=2)
+        data["scope"]["proposed"]["结尾"] = "放下杯子"
+        self.assertIn("结尾", self.verify(data, False)["errors"][0])
+
+    def test_survey_example_matches_the_prompt(self):
+        sample = SKILL.parents[1] / "examples" / "survey.json"
+        data = json.loads(sample.read_text(encoding="utf-8"))
+        text = (SKILL / "references" / "examples.md").read_text(encoding="utf-8")
+        prompt = re.search(r"\x60{3}text\n(.*?)\x60{3}", text, re.S)[1]
+        self.assertEqual([row["text"] for row in data["speech"]], re.findall("「(.*?)」", prompt))
+        result = self.verify(data, speech_capacity_s=16, unreserved_s=6.5, units=1)
+        self.assertEqual(len(result["warnings"]), 1)
+
+    def test_only_explained_state_changes_may_cross_boundaries(self):
+        change = dict(self.second, start={"杯": "桌上"})
+        self.verify(dict(self.long, continuity=[self.first, change]), False)
+        self.verify(dict(self.long, continuity=[self.first, dict(change, bridge={"杯": "次日切入"})]))
+        for bridge in ({"杯": ""}, {"手": "跳切"}, {"杯": "跳切", "手": "多余"}):
+            with self.subTest(bridge=bridge):
+                self.verify(dict(self.long, continuity=[self.first, dict(change, bridge=bridge)]), False)
+
+    def test_missing_state_and_untracked_changes(self):
+        for broken in ({"start": {}}, {"end": {"手": ""}}, {"start": {"门": "开"}},
+                       {"start": {"杯": "左手", "门": "开"}}, {"unknown": 1}):
+            with self.subTest(broken=broken):
+                self.verify(dict(self.long, continuity=[self.first, dict(self.second, **broken)]), False)
+        self.verify(dict(self.clip, continuity=[dict(self.first, bridge={"杯": "跳切"})]), False)
+
+    def test_local_edit_and_reference_lock(self):
+        self.verify(dict(self.clip, scope=self.scope))
+        bad = dict(self.scope, editable=["光线", "杯型"])
+        self.verify(dict(self.clip, scope=bad), False)
+        self.verify(dict(self.clip, scope=dict(self.scope, editable=[])), False)
+
+    def test_unapproved_additions_deletions_and_changes(self):
+        for new in ({"杯型": "方", "光线": "暖"},
+                    dict(self.scope["proposed"], 原话="快走。"),
+                    dict(self.scope["proposed"], 结局="醒来")):
+            with self.subTest(new=new):
+                self.verify(dict(self.clip, scope=dict(self.scope, proposed=new)), False)
+        self.verify(dict(self.clip, scope={"confirmed": {"结尾": "暗场"},
+                                          "editable": ["结尾", "开头"],
+                                          "proposed": {"开头": "亮场"}}))
+
+    def test_contradictory_and_malformed_references(self):
+        for refs in ([self.ref, self.ref], [dict(self.ref, open=["杯型"])],
+                     [dict(self.ref, locked=["未记录"])], [dict(self.ref, locked=["杯型", "杯型"])],
+                     [dict(self.ref, open="光线")], [dict(self.ref, open=[" 光线"])],
+                     [dict(self.ref, lock=["光线"])], [None]):
+            with self.subTest(refs=refs):
+                self.verify(dict(self.clip, scope=dict(self.scope, references=refs)), False)
+
+    def test_optional_structures_cannot_be_empty_placeholders(self):
+        for extra in ({"scope": None}, {"scope": {}}, {"continuity": None},
+                      {"continuity": []}, {"scope": dict(self.scope, confirmed={"": "方"})},
+                      {"scope": dict(self.scope, editable=["光线", "光线"])},
+                      {"scope": dict(self.scope, suggested="越权")}):
+            with self.subTest(extra=extra):
+                self.verify(dict(self.clip, **extra), False)
 
 
 if __name__ == "__main__":

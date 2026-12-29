@@ -8,6 +8,7 @@ import sys
 import unicodedata
 
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
+VOICE_KINDS = ("onscreen", "offscreen", "narration", "inner", "interview")
 
 
 def require(ok, text):
@@ -90,10 +91,79 @@ def estimate(s, label):
     return len(chars) / number(s.get("rate"), f"{label} rate", True) + number(s.get("pause", 0), label), "估算"
 
 
+def fields(obj, allowed, label):
+    require(isinstance(obj, dict), f"{label} 需要对象")
+    unknown = obj.keys() - allowed
+    require(not unknown, f"{label} 有未知字段 {sorted(unknown)}")
+
+
+def name(value, label):
+    nonempty(value, label)
+    require(value == value.strip(), f"{label} 标识不能有首尾空白")
+    return value
+
+
+def names(items, label):
+    require(isinstance(items, list), f"{label} 需要标识列表")
+    result = {name(item, label) for item in items}
+    require(len(result) == len(items), f"{label} 标识重复")
+    return result
+
+
+def state(obj, label):
+    require(isinstance(obj, dict) and obj, f"{label} 需要非空属性表")
+    for key, value in obj.items():
+        name(key, label)
+        nonempty(value, f"{label}.{key}")
+    return obj
+
+
+def changed(old, new):
+    return {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+
+
+def check_continuity(rows, count):
+    require(isinstance(rows, list) and len(rows) == count, "continuity 须与生成单元一一对应")
+    previous = None
+    for i, row in enumerate(rows, 1):
+        label = f"continuity {i}"
+        fields(row, {"start", "end", "bridge"}, label)
+        start = state(row.get("start"), f"{label}.start")
+        bridge = state(row["bridge"], f"{label}.bridge") if "bridge" in row else {}
+        delta = changed(previous, start) if previous is not None else set()
+        missing = delta - bridge.keys()
+        extra = bridge.keys() - delta
+        require(not missing, f"{label} 与上段末态不符，请衔接或交代变化 {sorted(missing)}")
+        require(not extra, f"{label} 无对应变化的 bridge {sorted(extra)}")
+        previous = state(row.get("end"), f"{label}.end")
+
+
+def check_scope(scope):
+    fields(scope, {"confirmed", "editable", "proposed", "references"}, "scope")
+    confirmed = state(scope.get("confirmed"), "scope.confirmed")
+    proposed = state(scope.get("proposed"), "scope.proposed")
+    editable = names(scope.get("editable"), "scope.editable")
+    refs = scope.get("references", [])
+    require(isinstance(refs, list), "scope.references 需要列表")
+    seen = set()
+    for i, ref in enumerate(refs, 1):
+        label = f"scope.references {i}"
+        fields(ref, {"id", "locked", "open"}, label)
+        key = name(ref.get("id"), f"{label}.id")
+        require(key not in seen, f"{label} 参考标识重复")
+        seen.add(key)
+        locked = names(ref.get("locked"), f"{label}.locked")
+        opened = names(ref.get("open"), f"{label}.open")
+        require(locked or opened, f"{label} 未指定参考属性")
+        require(not locked & opened, f"{label} 同一属性不能同时锁定与开放")
+        require(locked <= confirmed.keys(), f"{label} 锁定属性缺少确认值 {sorted(locked - confirmed.keys())}")
+        require(not locked & editable, f"{label} 修改范围包含参考锁定项 {sorted(locked & editable)}")
+    outside = changed(confirmed, proposed) - editable
+    require(not outside, f"scope 超出允许修改范围 {sorted(outside)}")
+
+
 def check(data):
-    require(isinstance(data, dict), "最外层需要 JSON 对象")
-    allowed = {"duration", "picture", "quiet", "speech", "units"}
-    require(not (data.keys() - allowed), f"未知字段 {sorted(data.keys() - allowed)}")
+    fields(data, {"duration", "picture", "quiet", "speech", "units", "continuity", "scope"}, "最外层")
     total = number(data.get("duration"), "duration", True)
     track(data, "picture", total, True)
     units = track(data, "units", total, True) if "units" in data else [(0, total)]
@@ -102,15 +172,18 @@ def check(data):
     else:
         require(len(units) >= 2 and all(not before(30, b - a) for a, b in units),
                 "超过 30 秒请给出按剧情切分的 units，每段不超过 30 秒")
+    if "continuity" in data:
+        check_continuity(data["continuity"], len(units))
+    if "scope" in data:
+        check_scope(data["scope"])
     quiet = track(data, "quiet", total)
     lines = data.get("speech", [])
     require(isinstance(lines, list), "speech 需要列表")
     voices, report, errors = [], [], []
+    seen, warnings = {}, []
     for i, row in enumerate(lines, 1):
         label = f"speech {i}"
-        require(isinstance(row, dict), f"{label} 需要对象")
-        fields = {"who", "at", "text", "spoken", "measured", "rate", "pause", "overlap"}
-        require(not (row.keys() - fields), f"{label} 有未知字段 {sorted(row.keys() - fields)}")
+        fields(row, {"who", "kind", "at", "text", "spoken", "measured", "rate", "pause", "overlap"}, label)
         for field in ("who", "text"):
             nonempty(row.get(field), f"{label} {field}")
         who = row["who"].strip()
@@ -122,6 +195,14 @@ def check(data):
         slack = 0 if same_time(a + length, b) else b - a - length
         report.append({"line": i, "who": who, "source": source,
                        "need_s": seconds(length), "slack_s": seconds(slack)})
+        if "kind" in row:
+            require(row["kind"] in VOICE_KINDS, f"{label} kind 需为 {', '.join(VOICE_KINDS)}")
+            report[-1]["kind"] = row["kind"]
+        key = (who, row["text"].strip())
+        if key in seen:
+            warnings.append(f"speech {seen[key]} 和 {i} 同人同词，请确认是有意重复还是切镜后重念")
+        else:
+            seen[key] = i
         if slack < 0:
             errors.append(f"{label} {who} 还需 {seconds(-slack):g}s")
         if any(before(a, y) and before(x, b) for x, y in quiet):
@@ -135,7 +216,8 @@ def check(data):
     reserved = quiet + [(a, b) for a, b, *_ in voices]
     return {"ok": not errors, "units": len(units), "duration_s": total,
             "speech_capacity_s": available(total, quiet),
-            "unreserved_s": available(total, reserved), "lines": report, "errors": errors}
+            "unreserved_s": available(total, reserved), "lines": report,
+            "errors": errors, "warnings": warnings}
 
 
 def main():
