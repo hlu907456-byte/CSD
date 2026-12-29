@@ -1,7 +1,9 @@
 """Run from the repository root with python -m unittest discover -s tests."""
 import json
 from pathlib import Path
+import random
 import re
+import runpy
 import subprocess
 import sys
 import unittest
@@ -45,6 +47,29 @@ class TimingTests(TimingCommand):
     def test_overlapping_quiet_periods_count_once(self):
         self.verify(dict(self.clip, quiet=[[0, 3], [4, 7], [27, 30], [27, 30]]),
                     speech_capacity_s=21)
+
+    def test_quiet_capacity_against_a_discrete_clock(self):
+        # Independent oracle in integer tenths, including overlaps and empty lists.
+        check = runpy.run_path(str(CHECKER))["check"]
+        rng = random.Random(3)
+        for _ in range(2000):
+            end = rng.randint(1, 300)
+            spans = [sorted(rng.sample(range(end + 1), 2)) for _ in range(rng.randrange(8))]
+            free = set(range(end))
+            for a, b in spans:
+                free.difference_update(range(a, b))
+            data = dict(duration=end / 10, picture=[[0, end / 10]],
+                        quiet=[[a / 10, b / 10] for a, b in spans])
+            report = check(data)
+            self.assertEqual(report["speech_capacity_s"], len(free) / 10, data)
+            self.assertEqual(report["unreserved_s"], len(free) / 10, data)
+
+    def test_adjacent_voice_windows_and_narrow_real_overlaps(self):
+        line = dict(self.b, at=[3, 5])
+        self.verify(dict(self.clip, speech=[self.a, line], quiet=[[5, 30]]), unreserved_s=0)
+        self.verify(dict(self.clip, speech=[self.a, dict(line, at=[2.9999995, 5])]), False)
+        self.verify(dict(self.clip, speech=[self.a], quiet=[[2.9999995, 30]]), False)
+        self.verify(dict(self.clip, speech=[dict(self.a, overlap=True), self.b]), False)
 
     def test_thirty_seconds_is_one_request(self):
         self.verify(dict(self.clip, units=[[0, 15], [15, 30]]), False)

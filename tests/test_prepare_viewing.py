@@ -10,9 +10,9 @@ SKILL = Path(__file__).resolve().parents[1] / "skills" / "csd-director"
 
 
 class ViewingTests(unittest.TestCase):
-    def render(self, data, ok=True, *args):
+    def render(self, data, ok=True):
         raw = data if isinstance(data, bytes) else json.dumps(data).encode()
-        proc = subprocess.run([sys.executable, "scripts/prepare_viewing.py", *args],
+        proc = subprocess.run([sys.executable, "scripts/prepare_viewing.py"],
                               cwd=SKILL, input=raw, capture_output=True)
         self.assertEqual(proc.returncode, 0 if ok else 1, proc.stderr or proc.stdout)
         if ok:
