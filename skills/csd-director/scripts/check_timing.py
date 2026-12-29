@@ -1,4 +1,4 @@
-"""Validate an editorial timeline from UTF-8 JSON on stdin or a file. No third-party packages."""
+"""Validate timing, optional voice cues and cut continuity from UTF-8 JSON on stdin or a file. No third-party packages."""
 import argparse
 import json
 import math
@@ -64,12 +64,52 @@ def estimate(s, label):
     return len(chars) / number(s.get("rate"), f"{label} rate", True) + number(s.get("pause", 0), label), "估算"
 
 
+def check_continuity(rows, count):
+    """Check only explicitly tracked states at adjacent picture boundaries."""
+    require(isinstance(rows, list) and len(rows) == count, "continuity 需要与 picture 逐段对应")
+    previous = None
+    for i, row in enumerate(rows, 1):
+        label = f"continuity {i}"
+        require(isinstance(row, dict) and not (row.keys() - {"in", "out", "bridge"}),
+                f"{label} 只接受 in、out 和 bridge")
+        start, end, bridge = row.get("in"), row.get("out"), row.get("bridge", {})
+        for field, values in (("in", start), ("out", end), ("bridge", bridge)):
+            require(isinstance(values, dict) and all(
+                isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+                for k, v in values.items()), f"{label} {field} 需要有名称和内容的文本字段")
+        require(start and start.keys() == end.keys(), f"{label} 出入状态应跟踪同一组非空字段")
+        if previous is None:
+            require(not bridge, f"{label} 首段没有前一切点")
+        else:
+            require(start.keys() == previous.keys(), f"{label} 与前段跟踪的字段不同")
+            changes = {k for k in start if start[k] != previous[k]}
+            for key in sorted(changes):
+                require(key in bridge, f"{label} {key} 从「{previous[key]}」跳到「{start[key]}」，"
+                        "请修正衔接或在 bridge 注明依据")
+            require(not (bridge.keys() - changes), f"{label} bridge 只能说明实际改变的字段")
+        previous = end
+
+
+VOICE_KINDS = {"画内对白", "画外对白", "旁白", "内心独白", "同期采访"}
+
+
+def voice_cue(row, label):
+    kind, sync = row.get("kind"), row.get("lip_sync")
+    require(isinstance(kind, str) and kind in VOICE_KINDS, f"{label} 需要有效的声源 kind")
+    require(type(sync) is bool, f"{label} 需要布尔值 lip_sync")
+    if kind in {"画外对白", "旁白", "内心独白"}:
+        require(not sync, f"{label} {kind} 不应驱动画内人物口型")
+    return {"kind": kind, "lip_sync": sync}
+
+
 def check(data):
     require(isinstance(data, dict), "最外层需要 JSON 对象")
-    allowed = {"duration", "picture", "quiet", "speech", "units"}
+    allowed = {"duration", "picture", "quiet", "speech", "units", "continuity"}
     require(not (data.keys() - allowed), f"未知字段 {sorted(data.keys() - allowed)}")
     total = number(data.get("duration"), "duration", True)
-    track(data, "picture", total, True)
+    picture = track(data, "picture", total, True)
+    if "continuity" in data:
+        check_continuity(data["continuity"], len(picture))
     units = track(data, "units", total, True) if "units" in data else [(0, total)]
     if total <= 30:
         require(len(units) == 1, "30 秒以内默认合为一次生成，允许内部切镜")
@@ -78,11 +118,12 @@ def check(data):
     quiet = track(data, "quiet", total)
     lines = data.get("speech", [])
     require(isinstance(lines, list), "speech 需要列表")
+    check_cues = any(isinstance(s, dict) and ("kind" in s or "lip_sync" in s) for s in lines)
     voices, report, errors = [], [], []
     for i, row in enumerate(lines, 1):
         label = f"speech {i}"
         require(isinstance(row, dict), f"{label} 需要对象")
-        fields = {"who", "at", "text", "spoken", "measured", "rate", "pause", "overlap"}
+        fields = {"who", "at", "text", "spoken", "measured", "rate", "pause", "overlap", "kind", "lip_sync"}
         require(not (row.keys() - fields), f"{label} 有未知字段 {sorted(row.keys() - fields)}")
         for field in ("who", "text"):
             require(isinstance(row.get(field), str) and row[field].strip(), f"{label} 缺少 {field}")
@@ -94,6 +135,8 @@ def check(data):
         require(math.isfinite(length), f"{label} 语速不合理")
         report.append({"line": i, "who": who, "source": source,
                        "need_s": round(length, 3), "slack_s": round(b - a - length, 3)})
+        if check_cues:
+            report[-1].update(voice_cue(row, label))
         if length > b - a + EPS:
             errors.append(f"{label} {who} 还需 {length - b + a:.3f}s")
         if any(a + EPS < y and x + EPS < b for x, y in quiet):

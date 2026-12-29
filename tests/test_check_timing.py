@@ -24,6 +24,7 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(bool(report["errors"]), not ok, report)
         for key, value in expected.items():
             self.assertEqual(report[key], value, key)
+        return report
 
     def setUp(self):
         self.clip = dict(duration=30, picture=[[0, 30]])
@@ -98,6 +99,87 @@ class TimingTests(unittest.TestCase):
 
     def test_nonfinite_duration(self):
         self.verify(dict(duration=float("inf"), picture=[[0, 30]]), False)
+
+    def test_continuity_example_and_report(self):
+        doc = (SKILL / "references" / "timing.md").read_text(encoding="utf-8")
+        example = json.loads(re.findall(r"\x60{3}json\n(.*?)\x60{3}", doc, re.S)[1])
+        report = self.verify(example, units=1)
+        self.assertEqual(report["lines"][1]["kind"], "内心独白")
+        self.assertIs(report["lines"][1]["lip_sync"], False)
+
+    def test_missing_cue_on_one_line(self):
+        lines = [self.a, dict(self.b, kind="画外对白", lip_sync=False, at=[4, 7])]
+        result = self.verify(dict(self.clip, speech=lines), False)
+        self.assertIn("speech 1", result["errors"][0])
+        self.assertIn("kind", result["errors"][0])
+
+    def test_offscreen_voices_cannot_move_visible_lips(self):
+        for kind in ["画外对白", "旁白", "内心独白"]:
+            with self.subTest(kind=kind):
+                line = dict(self.a, kind=kind, lip_sync=True)
+                self.verify(dict(self.clip, speech=[line]), False)
+                line["lip_sync"] = False
+                self.verify(dict(self.clip, speech=[line]))
+
+    def test_cue_types(self):
+        for extra in [dict(kind="同期采访"), dict(lip_sync=False),
+                      dict(kind="旁白", lip_sync=1), dict(kind="字幕", lip_sync=False)]:
+            with self.subTest(extra=extra):
+                self.verify(dict(self.clip, speech=[dict(self.a, **extra)]), False)
+
+    def test_interview_over_cutaway(self):
+        line = dict(self.a, kind="同期采访", lip_sync=False)
+        self.verify(dict(self.clip, speech=[line]))
+
+    def test_change_of_voice_kind_does_not_change_speaker(self):
+        a = dict(self.a, kind="画内对白", lip_sync=True, overlap=True)
+        b = dict(self.b, who=a["who"], kind="画外对白", lip_sync=False, overlap=True)
+        self.verify(dict(self.clip, speech=[a, b]), False)
+
+    def cut(self):
+        return dict(duration=10, picture=[[0, 5], [5, 10]], continuity=[
+            {"in": {"杯": "桌上", "门": "开"}, "out": {"杯": "左手", "门": "开"}},
+            {"in": {"杯": "左手", "门": "开"}, "out": {"杯": "桌上", "门": "开"}},
+        ])
+
+    def test_cup_changes_hands_at_cut(self):
+        data = self.cut()
+        self.verify(data)
+        data["continuity"][1]["in"]["杯"] = "右手"
+        result = self.verify(data, False)
+        self.assertIn("杯", result["errors"][0])
+        self.assertIn("右手", result["errors"][0])
+
+    def test_bridge_is_scoped_to_the_named_change(self):
+        data = self.cut()
+        second = data["continuity"][1]
+        second["in"]["门"] = "关"
+        second["bridge"] = {"门": "关门声跨切点"}
+        self.verify(data)
+        second["in"]["杯"] = "右手"
+        self.verify(data, False)
+
+    def test_invalid_or_stale_bridge(self):
+        for i, bridge in [(1, {"门": " "}), (0, {"门": "切换"}), (1, {"门": "未变"}),
+                          (1, {"人物": "时间跳跃"}), (1, True)]:
+            with self.subTest(i=i, bridge=bridge):
+                data = self.cut()
+                data["continuity"][i]["bridge"] = bridge
+                self.verify(data, False)
+
+    def test_do_not_silently_drop_tracked_state(self):
+        data = self.cut()
+        second = data["continuity"][1]
+        del second["in"]["杯"]
+        self.verify(data, False)
+        del second["out"]["杯"]
+        self.verify(data, False)
+
+    def test_incomplete_state_track(self):
+        for rows in ([], None, [{"in": {}, "out": {}}], [{"in": {"门": "开"}}],
+                     [{"in": {"门": "开"}, "out": {"门": ""}}]):
+            with self.subTest(rows=rows):
+                self.verify(dict(self.clip, continuity=rows), False)
 
 
 if __name__ == "__main__":
