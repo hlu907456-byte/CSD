@@ -1,2 +1,9 @@
 __pycache__/
 *.py[cod]
+.venv/
+.pytest_cache/
+
+# Private input and blind-review packets in the documented example.
+/skills/csd-director/old.txt
+/skills/csd-director/new.txt
+/skills/csd-director/round[0-9]*/

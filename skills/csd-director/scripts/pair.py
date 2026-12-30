@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import random
+import sys
 
 ROLES = ("baseline", "candidate")
 CHOICES = ("A", "B", "tie", "skip")
@@ -55,6 +56,8 @@ def decide(folder, one, two):
 
 
 def main():
+    # Keep captured diagnostics readable with the same UTF-8 decoder as stdout.
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     pack = actions.add_parser("prepare", help="Use a new folder. Do not share key.json.")

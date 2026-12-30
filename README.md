@@ -4,9 +4,11 @@
 
 **Every concept deserves a story. Every story deserves a mechanism.**
 
-[v0.2.0-alpha](CHANGELOG.md) · [历史与方法](docs/README.md) · [工作流](workflows/README.md) · [仓库复核](docs/audit-v0.2.md)
+[v0.2.1-alpha](CHANGELOG.md) · [快速开始](docs/00_Quick_Start.md) · [历史与方法](docs/README.md) · [工作流](workflows/README.md) · [仓库复核](docs/audit-v0.2.1.md)
 
 ---
+
+先把概念放进一件能拍的事，再看人物的选择有没有戏。可以从[父女分饼干](examples/negative_sum_game.md)或[养植物](examples/learned_helplessness.md)开始。普通对话用[简版引导词](prompt/system_prompt.md)，已有稿子可直接用[概念评审表](templates/concept-review.md)。
 
 ## What is CSD?
 
@@ -39,8 +41,8 @@ Keep the entire [skill folder](skills/csd-director/) together. In a skill-enable
 |---|---|
 | 还没选定行为，或同一前提下两次修改仍失败 | [最小故事原型与前提检验](skills/csd-director/references/development.md) |
 | 要知道观众读出了什么，或从不同角度找漏洞 | [独立观看与按需审查](skills/csd-director/references/review.md) |
-| 多单元、多人声、参考图和局部改稿 | [排期](skills/csd-director/references/timing.md)与[衔接、锁定及修改范围](skills/csd-director/references/continuity.md) |
-| 想知道新版或其中一步有没有帮助 | [版本对照与消融](skills/csd-director/references/evaluation.md)和[试跑题目](experiments/README.md) |
+| 多镜头、多单元、声源与口型、参考图和局部改稿 | [排期](skills/csd-director/references/timing.md)与[衔接、锁定及修改范围](skills/csd-director/references/continuity.md) |
+| 想知道新版或其中一步有没有帮助 | [版本对照与消融](skills/csd-director/references/evaluation.md)、[试跑题目](experiments/README.md)和[一次换序盲评](experiments/dumplings.md) |
 
 ### 从仓库根目录试跑
 
@@ -48,11 +50,14 @@ Use Python 3 and the standard library. These commands run against files in this 
 
 ```sh
 python skills/csd-director/scripts/check_timing.py examples/survey.json
+python skills/csd-director/scripts/prepare_viewing.py examples/viewing.json --through 1
 python skills/csd-director/scripts/prepare_viewing.py examples/viewing.json
 python -m unittest discover -s tests
 ```
 
-第一条检查[《都说方便》](skills/csd-director/references/examples.md)的时间轴。预期为一个单元，首尾问话相同会提醒一次，允许保留。第二条仅输出匿名观看材料，实际评审另做。两个脚本也支持 UTF-8 JSON 标准输入。排期通过不代表已经出片或观众一定看懂。
+第一条检查[《都说方便》](skills/csd-director/references/examples.md)的时间轴。预期为一个单元，首尾问话相同会提醒一次，允许保留。第二条只展示第一个事件，记录初判后再用第三条看完整画声。两个脚本也支持 UTF-8 JSON 标准输入。最后一条运行回归测试。
+
+有两份匿名正文时，可用[配对工具](skills/csd-director/references/evaluation.md#交换顺序再评一次)随机排序、换序和核对实际选票。工具不会代替观众评审，排期通过也不能证明已经出片或观众一定看懂。
 
 ---
 
@@ -63,6 +68,7 @@ python -m unittest discover -s tests
 - [examples](examples/README.md) · Worked story and runnable inputs
 - [templates](templates/README.md) · Copyable development and review forms
 - [workflows](workflows/README.md) · How to select the next step
+- [prompt](prompt/system_prompt.md) · Standalone chat instructions
 - [skills](skills/csd-director/) · Self-contained CSD Director package
 - [tests](tests/) · Command-line and package regression tests
 
@@ -70,4 +76,4 @@ python -m unittest discover -s tests
 
 ## Status
 
-Active development. The [archived v0.1.0-alpha baseline](https://github.com/hlu907456-byte/CSD/tree/b68ba6c31ccdb00b3ce1aabc5c03853614274483) is also on [archive/v0.1.0-alpha](https://github.com/hlu907456-byte/CSD/tree/archive/v0.1.0-alpha). See the [change history](CHANGELOG.md) for the distinction between the repository version and historical method drafts.
+Active development. Previous snapshots are retained on [archive/v0.1.0-alpha](https://github.com/hlu907456-byte/CSD/tree/archive/v0.1.0-alpha) and [archive/v0.2.0-alpha](https://github.com/hlu907456-byte/CSD/tree/archive/v0.2.0-alpha). The [change history](CHANGELOG.md) links to their original commits.

@@ -47,6 +47,8 @@ def packet(data, through=None):
 
 
 def main():
+    # Keep captured diagnostics readable with the same UTF-8 decoder as stdout.
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", help="UTF-8 JSON file (defaults to stdin)")
     parser.add_argument("--through", type=int, help="Last event to include, starting at 1")

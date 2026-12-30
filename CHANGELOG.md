@@ -1,8 +1,17 @@
 # Changelog
 
+## v0.2.1-alpha
+
+Maintenance update on top of the [v0.2.0-alpha snapshot](https://github.com/hlu907456-byte/CSD/tree/5dfc63c04f9028ef64b687cdf86efe9bada6f1ea), preserved on [archive/v0.2.0-alpha](https://github.com/hlu907456-byte/CSD/tree/archive/v0.2.0-alpha). See the [follow-up audit](docs/audit-v0.2.1.md).
+
+- Check continuity between shots within one request, optional voice and lip-sync consistency, and explicit per-request limits. Retain the one-request default through 30 seconds. Accept 〇 in spoken years and warn about fast or potentially incomplete readings.
+- Show an initial part of a viewing packet after validating the full input. Add an [order-balanced text comparison](skills/csd-director/references/evaluation.md) and record a [pilot with an earlier candidate](experiments/dumplings.md), including the preference for the baseline.
+- Emit UTF-8 diagnostics for both review commands when the host uses a legacy pipe encoding such as GBK.
+- Connect the [quick start](docs/00_Quick_Start.md), [principles and history](docs/README.md), [worked cases](examples/README.md), [review sheet](templates/concept-review.md) and [chat prompt](prompt/system_prompt.md). The newly written principles 01–04 are explicitly marked as such. Historical drafts keep their paths and contents.
+
 ## v0.2.0-alpha
 
-Working version of CSD and CSD Director. The version label tracks this repository. Historical drafts keep their own numbering.
+Snapshot of CSD and CSD Director. The version label tracks this repository. Historical drafts keep their own numbering.
 
 ### Added
 

@@ -17,3 +17,11 @@ Prompts are only implementation details.
 | 找遗漏或比较版本 | [独立观看与专项审查](../skills/csd-director/references/review.md) → 需要检验变化才做[对照与消融](../skills/csd-director/references/evaluation.md) | 区分实测、反例、未决与风格偏好 |
 
 反复出现的可判定错误先查是否能由[已有字段](../skills/csd-director/references/continuity.md)表达。能稳定复现时留下错误输入，再补最小检查与正确例。重复台词等有合理例外的情况优先提醒。表达趣味、留白和风格留给具体作品判断。
+
+## 从样片返回
+
+1. 先把生成结果对回原提示词。提示词缺少那一拍，回到分镜。提示词写了、样片没表现出来，先查同一秒是否有互相争夺注意力的动作。
+2. 样片表现清楚而读者归因不同，检查区分性证据。读者能讲清道理却对结尾无感，回到人物眼前的选择。
+3. 锁定已经生效的部分，每轮只改变能区分原因的那一项。保留失败稿和下一次对照。
+
+可用[概念评审表](../templates/concept-review.md)记录同一问题每轮的证据。对照[观众认知曲线](../docs/03_Audience_Cognitive_Curve.md)时，把预期和实际复述分别填写。
