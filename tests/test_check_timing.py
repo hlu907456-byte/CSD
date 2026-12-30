@@ -235,6 +235,63 @@ class ProductionTests(TimingCommand):
             with self.subTest(extra=extra):
                 self.verify(dict(self.clip, **extra), False)
 
+    def test_picture_continuity_inside_one_request(self):
+        guide = (SKILL / "references" / "continuity.md").read_text(encoding="utf-8")
+        sample = json.loads(re.findall(r"\x60{3}json\n(.*?)\x60{3}", guide, re.S)[1])
+        result = self.verify(sample, units=1, warnings=[])
+        self.assertIs(result["lines"][1]["lip_sync"], False)
+        sample["continuity"][1]["start"]["信"] = "右手"
+        result = self.verify(sample, False)
+        self.assertIn("信", result["errors"][0])
+        sample["continuity"][1]["bridge"] = {"信": "左手被碰，切点听见信封换手的纸响"}
+        self.verify(sample, units=1)
+
+    def test_continuity_mode_needs_the_right_track(self):
+        self.verify(dict(self.clip, continuity_by="picture"), False)
+        for mode in ("picutre", [], None):
+            with self.subTest(mode=mode):
+                self.verify(dict(self.clip, continuity_by=mode, continuity=[self.first]), False)
+        self.verify(dict(self.long, continuity_by="units", continuity=[self.first, self.second]))
+        self.verify(dict(self.long, continuity_by="picture", continuity=[self.first, self.second]), False)
+
+    def test_only_visible_speakers_can_drive_mouth_motion(self):
+        for kind in ("offscreen", "narration", "inner"):
+            with self.subTest(kind=kind):
+                row = dict(self.a, kind=kind, lip_sync=True)
+                self.assertIn("口型", self.verify(dict(self.clip, speech=[row]), False)["errors"][0])
+                self.verify(dict(self.clip, speech=[dict(row, lip_sync=False)]))
+        for kind in ("onscreen", "interview"):
+            for sync in (True, False):
+                self.verify(dict(self.clip, speech=[dict(self.a, kind=kind, lip_sync=sync)]))
+        for row in (dict(self.a, lip_sync=False), dict(self.a, kind="inner", lip_sync=0)):
+            self.verify(dict(self.clip, speech=[row]), False)
+
+    def test_spoken_year_with_ideographic_zero(self):
+        row = dict(self.a, text="2026年", spoken="二〇二六年", rate=2.5)
+        result = self.verify(dict(self.clip, speech=[row]), warnings=[])
+        self.assertEqual(result["lines"][0]["need_s"], 2)
+
+    def test_estimate_warnings_do_not_change_timing_verdict(self):
+        fast = dict(self.a, text="一句非常长的话", rate=70)
+        short = dict(self.a, text="一句非常长的话", spoken="一句")
+        for row in (fast, short):
+            with self.subTest(row=row):
+                report = self.verify(dict(self.clip, speech=[row]))
+                self.assertIn("试读", report["warnings"][0])
+        self.verify(dict(self.clip, speech=[dict(self.a, rate=5)]), warnings=[])
+        self.verify(dict(self.clip, speech=[dict(fast, at=[0, 0.05])]), False)
+
+    def test_explicit_limit_preserves_other_checks(self):
+        clip = dict(duration=20, picture=[[0, 8], [8, 20]], units=[[0, 8], [8, 20]])
+        self.verify(clip, False)
+        custom = dict(clip, unit_limit_s=12)
+        self.verify(custom, units=2)
+        for limit in (0, True, "12", 11, float("nan")):
+            with self.subTest(limit=limit):
+                self.verify(dict(clip, unit_limit_s=limit), False)
+        self.verify(dict(custom, speech=[dict(self.a, at=[7, 9])]), False)
+        self.verify(dict(duration=31, picture=[[0, 31]], unit_limit_s=32), units=1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,9 +10,10 @@ SKILL = Path(__file__).resolve().parents[1] / "skills" / "csd-director"
 
 
 class ViewingTests(unittest.TestCase):
-    def render(self, data, ok=True):
+    def render(self, data, ok=True, through=None):
         raw = data if isinstance(data, bytes) else json.dumps(data).encode()
-        proc = subprocess.run([sys.executable, "scripts/prepare_viewing.py"],
+        args = [] if through is None else ["--through", str(through)]
+        proc = subprocess.run([sys.executable, "scripts/prepare_viewing.py", *args],
                               cwd=SKILL, input=raw, capture_output=True)
         self.assertEqual(proc.returncode, 0 if ok else 1, proc.stderr or proc.stdout)
         if ok:
@@ -55,3 +56,16 @@ class ViewingTests(unittest.TestCase):
         for event in sample["events"]:
             for value in event.values():
                 self.assertIn(value, packet)
+
+    def test_prefix_reveals_only_the_requested_events(self):
+        beats = {"events": [{"picture": "地面有水。"}, {"sound": "楼上传来水声。"}]}
+        self.assertEqual(self.render(beats, through=1), "画面　地面有水。\n")
+        self.assertEqual(self.render(beats, through=2), self.render(beats))
+        for count in (-1, 0, 3):
+            self.render(beats, False, through=count)
+
+    def test_prefix_does_not_bypass_packet_validation(self):
+        beats = {"events": [{"picture": "开门。"}, {"sound": "样稿乙"}], "withhold": ["样稿乙"]}
+        self.render(beats, False, through=1)
+        beats["events"][1]["sound"] = "\ud800"
+        self.render(beats, False, through=1)

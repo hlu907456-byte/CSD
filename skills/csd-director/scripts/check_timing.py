@@ -7,7 +7,7 @@ import re
 import sys
 import unicodedata
 
-HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
+HAN = re.compile(r"[\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
 VOICE_KINDS = ("onscreen", "offscreen", "narration", "inner", "interview")
 
 
@@ -80,7 +80,7 @@ def available(total, rows):
     return seconds(total - occupied) if before(occupied, total) else 0
 
 
-def estimate(s, label):
+def estimate(s, label, warnings):
     if "measured" in s:
         require(not any(k in s for k in ("rate", "pause", "spoken")), f"{label} 实测时长已含停顿，请去掉估算字段")
         return number(s["measured"], label, True), "实测"
@@ -88,7 +88,12 @@ def estimate(s, label):
     chars = "".join(c for c in line if not c.isspace() and not unicodedata.category(c).startswith("P"))
     require(chars and all(HAN.fullmatch(c) for c in chars),
             f"{label} 含数字、字母或非汉语，给 spoken 中文读法或用 measured")
-    return len(chars) / number(s.get("rate"), f"{label} rate", True) + number(s.get("pause", 0), label), "估算"
+    rate = number(s.get("rate"), f"{label} rate", True)
+    if rate > 5:
+        warnings.append(f"{label} 估计语速每秒 {rate:g} 字，请试读或提供实测时长")
+    if "spoken" in s and len(chars) < len(HAN.findall(s["text"])):
+        warnings.append(f"{label} spoken 比原文的汉字少，请试读并核对有无漏字")
+    return len(chars) / rate + number(s.get("pause", 0), label), "估算"
 
 
 def fields(obj, allowed, label):
@@ -122,8 +127,9 @@ def changed(old, new):
     return {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
 
 
-def check_continuity(rows, count):
-    require(isinstance(rows, list) and len(rows) == count, "continuity 须与生成单元一一对应")
+def check_continuity(rows, count, by):
+    track_name = "画面段" if by == "picture" else "生成单元"
+    require(isinstance(rows, list) and len(rows) == count, f"continuity 须与{track_name}一一对应")
     previous = None
     for i, row in enumerate(rows, 1):
         label = f"continuity {i}"
@@ -163,17 +169,23 @@ def check_scope(scope):
 
 
 def check(data):
-    fields(data, {"duration", "picture", "quiet", "speech", "units", "continuity", "scope"}, "最外层")
+    fields(data, {"duration", "picture", "quiet", "speech", "units", "unit_limit_s",
+                  "continuity", "continuity_by", "scope"}, "最外层")
     total = number(data.get("duration"), "duration", True)
-    track(data, "picture", total, True)
+    picture = track(data, "picture", total, True)
     units = track(data, "units", total, True) if "units" in data else [(0, total)]
-    if total <= 30:
+    limit = number(data.get("unit_limit_s", 30), "unit_limit_s", True)
+    if "unit_limit_s" not in data and total <= limit:
         require(len(units) == 1, "30 秒以内默认合为一次生成，允许内部切镜")
-    else:
-        require(len(units) >= 2 and all(not before(30, b - a) for a, b in units),
-                "超过 30 秒请给出按剧情切分的 units，每段不超过 30 秒")
+    if total > limit:
+        require(len(units) >= 2, f"超过 {limit:g} 秒请给出按剧情切分的 units")
+    require(all(not before(limit, b - a) for a, b in units), f"每个生成单元不超过 {limit:g} 秒")
+    if "continuity_by" in data:
+        require("continuity" in data, "已指定 continuity_by，请补充 continuity")
     if "continuity" in data:
-        check_continuity(data["continuity"], len(units))
+        by = data.get("continuity_by", "units")
+        require(by in ("picture", "units"), "continuity_by 需为 picture 或 units")
+        check_continuity(data["continuity"], len(picture if by == "picture" else units), by)
     if "scope" in data:
         check_scope(data["scope"])
     quiet = track(data, "quiet", total)
@@ -183,14 +195,15 @@ def check(data):
     seen, warnings = {}, []
     for i, row in enumerate(lines, 1):
         label = f"speech {i}"
-        fields(row, {"who", "kind", "at", "text", "spoken", "measured", "rate", "pause", "overlap"}, label)
+        fields(row, {"who", "kind", "lip_sync", "at", "text", "spoken", "measured",
+                     "rate", "pause", "overlap"}, label)
         for field in ("who", "text"):
             nonempty(row.get(field), f"{label} {field}")
         who = row["who"].strip()
         a, b = span(row.get("at"), total, label)
         allow = row.get("overlap", False)
         require(type(allow) is bool, f"{label} overlap 需要布尔值")
-        length, source = estimate(row, label)
+        length, source = estimate(row, label, warnings)
         require(math.isfinite(length), f"{label} 语速不合理")
         slack = 0 if same_time(a + length, b) else b - a - length
         report.append({"line": i, "who": who, "source": source,
@@ -198,6 +211,12 @@ def check(data):
         if "kind" in row:
             require(row["kind"] in VOICE_KINDS, f"{label} kind 需为 {', '.join(VOICE_KINDS)}")
             report[-1]["kind"] = row["kind"]
+        if "lip_sync" in row:
+            require("kind" in row, f"{label} 校验口型前需标明声源 kind")
+            require(type(row["lip_sync"]) is bool, f"{label} lip_sync 需要布尔值")
+            if row["kind"] in ("offscreen", "narration", "inner"):
+                require(not row["lip_sync"], f"{label} {row['kind']} 不应驱动画内人物口型")
+            report[-1]["lip_sync"] = row["lip_sync"]
         key = (who, row["text"].strip())
         if key in seen:
             warnings.append(f"speech {seen[key]} 和 {i} 同人同词，请确认是有意重复还是切镜后重念")
